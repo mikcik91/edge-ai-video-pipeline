@@ -1,0 +1,13 @@
+build/
+out/
+cmake-build-*/
+compile_commands.json
+vcpkg_installed/
+.venv/
+__pycache__/
+.vscode/
+*.code-workspace
+*.onnx
+*.mp4
+*.avi
+*.jsonl
