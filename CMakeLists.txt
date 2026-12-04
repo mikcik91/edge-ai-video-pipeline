@@ -31,8 +31,14 @@ endif()
 
 find_package(Threads REQUIRED)
 
+add_library(pipeline_core STATIC
+    src/frame_pool.cpp
+)
+target_include_directories(pipeline_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(pipeline_core PUBLIC Threads::Threads)
+
 add_executable(edge_vision_runner src/main.cpp)
-target_link_libraries(edge_vision_runner PRIVATE Threads::Threads)
+target_link_libraries(edge_vision_runner PRIVATE pipeline_core)
 
 include(FetchContent)
 FetchContent_Declare(
@@ -44,9 +50,11 @@ FetchContent_MakeAvailable(googletest)
 
 enable_testing()
 
-add_executable(pipeline_tests tests/test_spsc_ring_buffer.cpp)
-target_include_directories(pipeline_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(pipeline_tests PRIVATE Threads::Threads gtest_main)
+add_executable(pipeline_tests
+    tests/test_spsc_ring_buffer.cpp
+    tests/test_frame_pool.cpp
+)
+target_link_libraries(pipeline_tests PRIVATE pipeline_core gtest_main)
 
 include(GoogleTest)
 gtest_discover_tests(pipeline_tests)
