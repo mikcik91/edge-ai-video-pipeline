@@ -33,3 +33,20 @@ find_package(Threads REQUIRED)
 
 add_executable(edge_vision_runner src/main.cpp)
 target_link_libraries(edge_vision_runner PRIVATE Threads::Threads)
+
+include(FetchContent)
+FetchContent_Declare(
+    googletest
+    URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.tar.gz
+)
+set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(googletest)
+
+enable_testing()
+
+add_executable(pipeline_tests tests/test_spsc_ring_buffer.cpp)
+target_include_directories(pipeline_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(pipeline_tests PRIVATE Threads::Threads gtest_main)
+
+include(GoogleTest)
+gtest_discover_tests(pipeline_tests)
