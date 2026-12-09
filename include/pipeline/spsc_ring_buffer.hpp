@@ -1,23 +1,28 @@
 #pragma once
 
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <new>
 #include <thread>
+#include <type_traits>
 #include <utility>
 
 namespace pipeline {
+
+namespace detail {
+constexpr bool is_power_of_two(std::size_t n) noexcept { return n >= 2 && (n & (n - 1)) == 0; }
+}  // namespace detail
 
 enum class OverflowPolicy {
     /// Producer waits for a free slot. No frame is ever lost.
     Block,
 
-    /// When full, the oldest unread frame is discarded and counted in
-    /// dropped_count(). Producer waits only while the consumer is mid-pop
-    /// of that frame, which is bounded by a single pop.
-    DropOldest,
+    /// When full, the incoming frame is dropped and counted in
+    /// dropped_count(). The producer never touches the consumer index.
+    DropNewest,
 };
 
 /// Lock-free bounded ring buffer for one producer and one consumer thread.
@@ -28,13 +33,15 @@ enum class OverflowPolicy {
 ///   after pop       seq = pos + Capacity, slot reusable
 ///
 /// The producer owns head_ (write position), the consumer owns tail_
-/// (read position). Under DropOldest the producer may also advance tail_
-/// by one via CAS to discard the oldest unread frame. T is constructed
-/// with placement new and destroyed on pop, so it needs no default
-/// constructor.
+/// (read position). No CAS and no locks: the producer only stores head_,
+/// the consumer only stores tail_. T is constructed with placement new
+/// and destroyed on pop, so it needs no default constructor.
 template <typename T, std::size_t Capacity>
 class SPSCRingBuffer {
-    static_assert(Capacity >= 2, "ring buffer capacity must be at least 2");
+    static_assert(detail::is_power_of_two(Capacity),
+                  "capacity must be a power of two, at least 2");
+    static_assert(std::is_move_assignable_v<T>,
+                  "T must be move assignable");
 
     struct alignas(64) Cell {
         std::atomic<std::uint64_t> seq{0};
@@ -52,29 +59,33 @@ public:
     SPSCRingBuffer(const SPSCRingBuffer&) = delete;
     SPSCRingBuffer& operator=(const SPSCRingBuffer&) = delete;
 
-    /// Producer only. Returns false if the item itself had to be dropped.
+    ~SPSCRingBuffer() {
+        // Destroy items the consumer never popped (non-drained shutdown).
+        const std::uint64_t head = head_.load(std::memory_order_relaxed);
+        for (std::uint64_t pos = tail_.load(std::memory_order_relaxed);
+             pos < head; ++pos) {
+            std::destroy_at(ptr(cell(pos)));
+        }
+    }
+
+    /// Producer only. Returns false if the item was dropped (DropNewest).
     bool push(const T& item) { return push_impl(item); }
     bool push(T&& item) { return push_impl(std::move(item)); }
 
     /// Consumer only. Returns false when the buffer is empty.
     bool pop(T& out) {
-        std::uint64_t pos = tail_.load(std::memory_order_relaxed);
-        for (;;) {
-            const std::uint64_t head = head_.load(std::memory_order_acquire);
-            if (pos >= head) {
-                return false;
-            }
-            if (tail_.compare_exchange_strong(pos, pos + 1,
-                                              std::memory_order_acq_rel,
-                                              std::memory_order_acquire)) {
-                break;
-            }
+        const std::uint64_t pos = tail_.load(std::memory_order_relaxed);
+        const std::uint64_t head = head_.load(std::memory_order_acquire);
+        if (pos >= head) {
+            return false;
         }
 
         Cell& c = cell(pos);
         T* slot = ptr(c);
         out = std::move(*slot);
         std::destroy_at(slot);
+        // tail_ first: size() observers never see head - tail > Capacity.
+        tail_.store(pos + 1, std::memory_order_release);
         c.seq.store(pos + Capacity, std::memory_order_release);
         return true;
     }
@@ -88,7 +99,7 @@ public:
 
     static constexpr std::size_t capacity() noexcept { return Capacity; }
 
-    /// Frames discarded under DropOldest.
+    /// Frames dropped under DropNewest.
     std::uint64_t dropped_count() const noexcept {
         return dropped_.load(std::memory_order_relaxed);
     }
@@ -99,9 +110,15 @@ private:
         const std::uint64_t pos = head_.load(std::memory_order_relaxed);
         Cell& c = cell(pos);
 
-        if (c.seq.load(std::memory_order_acquire) != pos && !make_room(pos, c)) {
-            dropped_.fetch_add(1, std::memory_order_relaxed);
-            return false;
+        if (c.seq.load(std::memory_order_acquire) != pos) {
+            // Full: item pos - Capacity has not been popped yet.
+            if (policy_ == OverflowPolicy::DropNewest) {
+                dropped_.fetch_add(1, std::memory_order_relaxed);
+                return false;
+            }
+            while (c.seq.load(std::memory_order_acquire) != pos) {
+                std::this_thread::yield();
+            }
         }
 
         ::new (static_cast<void*>(ptr(c))) T(std::forward<U>(item));
@@ -110,36 +127,8 @@ private:
         return true;
     }
 
-    /// Frees cell(pos) when it still holds item pos - Capacity.
-    /// Returns false only when the incoming item must be dropped instead.
-    bool make_room(std::uint64_t pos, Cell& c) {
-        const std::uint64_t oldest = pos - Capacity;
-
-        if (policy_ == OverflowPolicy::DropOldest) {
-            std::uint64_t t = oldest;
-            if (tail_.compare_exchange_strong(t, t + 1,
-                                              std::memory_order_acq_rel,
-                                              std::memory_order_acquire)) {
-                std::destroy_at(ptr(c));
-                dropped_.fetch_add(1, std::memory_order_relaxed);
-                c.seq.store(pos, std::memory_order_release);
-                return true;
-            }
-            // Oldest frame is mid-pop; waiting is bounded by that pop.
-        }
-
-        while (c.seq.load(std::memory_order_acquire) != pos) {
-            std::this_thread::yield();
-        }
-        return true;
-    }
-
     Cell& cell(std::uint64_t pos) noexcept {
-        if constexpr ((Capacity & (Capacity - 1)) == 0) {
-            return cells_[pos & (Capacity - 1)];
-        } else {
-            return cells_[pos % Capacity];
-        }
+        return cells_[pos & (Capacity - 1)];
     }
 
     static T* ptr(Cell& c) noexcept {
@@ -150,7 +139,7 @@ private:
 
     // Each counter on its own cache line to avoid false sharing.
     alignas(64) std::atomic<std::uint64_t> head_{0};   // producer-owned
-    alignas(64) std::atomic<std::uint64_t> tail_{0};   // consumer CAS / producer drop
+    alignas(64) std::atomic<std::uint64_t> tail_{0};   // consumer-owned
     alignas(64) std::atomic<std::uint64_t> dropped_{0};
 
     alignas(64) Cell cells_[Capacity];
