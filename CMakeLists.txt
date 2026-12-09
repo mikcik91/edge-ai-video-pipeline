@@ -42,6 +42,28 @@ target_link_libraries(pipeline_primitives PUBLIC Threads::Threads)
 add_executable(edge_vision_runner src/main.cpp)
 target_link_libraries(edge_vision_runner PRIVATE pipeline_primitives)
 
+# Media/ML layer: GStreamer, OpenCV, ONNX Runtime. Kept out of
+# pipeline_primitives so the pure C++20 sanitizer suite never touches GLib.
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+    pkg_check_modules(GST IMPORTED_TARGET
+        gstreamer-1.0
+        gstreamer-app-1.0
+        gstreamer-video-1.0
+    )
+endif()
+if(GST_FOUND)
+    add_library(pipeline_core STATIC
+        src/gst_ingestor.cpp
+    )
+    target_link_libraries(pipeline_core PUBLIC
+        pipeline_primitives
+        PkgConfig::GST
+    )
+else()
+    message(STATUS "GStreamer not found - pipeline_core and integration_tests disabled")
+endif()
+
 include(FetchContent)
 FetchContent_Declare(
     googletest
