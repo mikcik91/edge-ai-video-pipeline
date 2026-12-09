@@ -52,6 +52,7 @@ enable_testing()
 
 add_executable(unit_tests
     tests/test_spsc_ring_buffer.cpp
+    tests/test_triple_buffer.cpp
 )
 target_link_libraries(unit_tests PRIVATE pipeline_primitives gtest_main)
 
