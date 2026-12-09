@@ -33,9 +33,11 @@ find_package(Threads REQUIRED)
 
 # Pure C++20 concurrency primitives, memory pool and CV/SIMD kernels.
 # No GStreamer, OpenCV or ONNX Runtime dependency.
-add_library(pipeline_primitives INTERFACE)
-target_include_directories(pipeline_primitives INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(pipeline_primitives INTERFACE Threads::Threads)
+add_library(pipeline_primitives STATIC
+    src/frame_pool.cpp
+)
+target_include_directories(pipeline_primitives PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(pipeline_primitives PUBLIC Threads::Threads)
 
 add_executable(edge_vision_runner src/main.cpp)
 target_link_libraries(edge_vision_runner PRIVATE pipeline_primitives)
@@ -53,6 +55,8 @@ enable_testing()
 add_executable(unit_tests
     tests/test_spsc_ring_buffer.cpp
     tests/test_triple_buffer.cpp
+    tests/test_frame_pool.cpp
+    tests/test_frame_pool_zero_alloc.cpp
 )
 target_link_libraries(unit_tests PRIVATE pipeline_primitives gtest_main)
 
