@@ -61,18 +61,21 @@ TEST(SpscRingBuffer, MoveOnlyElementType) {
     }
 }
 
-TEST(SpscRingBuffer, DropOldestWithoutConsumer) {
+TEST(SpscRingBuffer, DropNewestWithoutConsumer) {
     constexpr std::size_t kCapacity = 16;
-    SPSCRingBuffer<std::uint64_t, kCapacity> ring(OverflowPolicy::DropOldest);
+    SPSCRingBuffer<std::uint64_t, kCapacity> ring(OverflowPolicy::DropNewest);
 
     for (std::uint64_t i = 0; i < kCapacity + 5; ++i) {
-        EXPECT_TRUE(ring.push(i));
+        if (i < kCapacity) {
+            EXPECT_TRUE(ring.push(i));
+        } else {
+            EXPECT_FALSE(ring.push(i));  // incoming frames dropped
+        }
     }
     EXPECT_EQ(ring.dropped_count(), 5u);
     EXPECT_EQ(ring.size(), kCapacity);
 
-    // Items 0..4 were dropped, delivery starts at 5.
-    for (std::uint64_t i = 5; i < kCapacity + 5; ++i) {
+    for (std::uint64_t i = 0; i < kCapacity; ++i) {
         std::uint64_t out = 0;
         EXPECT_TRUE(ring.pop(out));
         EXPECT_EQ(out, i);
@@ -114,9 +117,9 @@ TEST(SpscRingBuffer, StressBlockPreservesFifo) {
     EXPECT_TRUE(ring.empty());
 }
 
-TEST(SpscRingBuffer, StressDropOldestAccountsEveryItem) {
+TEST(SpscRingBuffer, StressDropNewestAccountsEveryItem) {
     constexpr std::uint64_t kItems = 100000;
-    SPSCRingBuffer<std::uint64_t, 256> ring(OverflowPolicy::DropOldest);
+    SPSCRingBuffer<std::uint64_t, 256> ring(OverflowPolicy::DropNewest);
 
     std::thread producer([&ring] {
         for (std::uint64_t i = 0; i < kItems; ++i) {
