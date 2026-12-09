@@ -90,3 +90,11 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.18)
 else()
     gtest_discover_tests(unit_tests)
 endif()
+
+if(GST_FOUND)
+    add_executable(integration_tests
+        tests/test_gst_ingestor.cpp
+    )
+    target_link_libraries(integration_tests PRIVATE pipeline_core gtest_main)
+    gtest_discover_tests(integration_tests DISCOVERY_MODE PRE_TEST)
+endif()
