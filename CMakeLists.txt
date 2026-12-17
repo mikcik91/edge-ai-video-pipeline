@@ -35,9 +35,21 @@ find_package(Threads REQUIRED)
 # No GStreamer, OpenCV or ONNX Runtime dependency.
 add_library(pipeline_primitives STATIC
     src/frame_pool.cpp
+    src/simd_preprocess.cpp
 )
 target_include_directories(pipeline_primitives PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(pipeline_primitives PUBLIC Threads::Threads)
+
+# The AVX2 kernel is compiled in its own TU so the rest of the library
+# stays portable; bgr_to_nchw() dispatches on CPU support at runtime.
+include(CheckCXXCompilerFlag)
+check_cxx_compiler_flag("-mavx2" COMPILER_SUPPORTS_AVX2)
+if(COMPILER_SUPPORTS_AVX2)
+    target_sources(pipeline_primitives PRIVATE src/simd_preprocess_avx2.cpp)
+    set_source_files_properties(src/simd_preprocess_avx2.cpp
+        PROPERTIES COMPILE_OPTIONS "-mavx2")
+    target_compile_definitions(pipeline_primitives PUBLIC PIPELINE_HAS_AVX2)
+endif()
 
 add_executable(edge_vision_runner src/main.cpp)
 target_link_libraries(edge_vision_runner PRIVATE pipeline_primitives)
@@ -80,6 +92,7 @@ add_executable(unit_tests
     tests/test_frame_pool.cpp
     tests/test_frame_pool_zero_alloc.cpp
     tests/zero_alloc_counter.cpp
+    tests/test_simd_preprocess.cpp
 )
 target_link_libraries(unit_tests PRIVATE pipeline_primitives gtest_main)
 
