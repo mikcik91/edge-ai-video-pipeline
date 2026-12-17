@@ -79,7 +79,7 @@ TEST(BgrToNchw, Avx2MatchesScalarOnAwkwardWidths) {
     const std::size_t heights[] = {1, 2, 3, 5, 17};
     for (std::size_t w : widths) {
         for (std::size_t h : heights) {
-            const std::size_t stride = 3 * w + (w % 7);  // padded, varying
+            const std::size_t stride = 3 * w + (w % 7);
             const auto img = make_image(w, h, stride);
             std::vector<float> scalar(3 * w * h), avx(3 * w * h);
             bgr_to_nchw_scalar(img.data(), w, h, stride, scalar.data());
@@ -116,7 +116,7 @@ TEST(BgrToNchw, KernelDoesNotAllocate) {
     }
 #endif
 
-    t_alloc_count = 0;  // steady state
+    t_alloc_count = 0;
     for (int i = 0; i < 10; ++i) {
         bgr_to_nchw(img.data(), w, h, 3 * w, dst.data());
     }

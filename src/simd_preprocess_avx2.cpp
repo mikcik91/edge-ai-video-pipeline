@@ -17,7 +17,6 @@ const __m128i kShuffleR = _mm_setr_epi8(2, 5, 8, 11, -1, -1, -1, -1, -1, -1, -1,
                                         -1, -1, -1, -1, -1);
 
 inline __m128 four_u8_to_ps(__m128i bytes12) {
-    // widen 4 zero-based channel bytes to dwords, then floats * 1/255
     const __m256i wide = _mm256_cvtepu8_epi32(bytes12);
     return _mm256_castps256_ps128(
         _mm256_mul_ps(_mm256_cvtepi32_ps(wide), _mm256_set1_ps(kInv255)));

@@ -66,7 +66,6 @@ QualityMotionGate::Result QualityMotionGate::evaluate(
     Result res;
     res.has_prev = has_prev_;
 
-    // 1. BGR -> gray into the scratch buffer
     for (std::size_t y = 0; y < height_; ++y) {
         const std::uint8_t* row = bgr + y * bgr_stride_;
         std::uint8_t* g = gray_ + y * width_;
@@ -75,10 +74,8 @@ QualityMotionGate::Result QualityMotionGate::evaluate(
         }
     }
 
-    // 2. blur score
     res.blur_score = laplacian_variance(gray_, width_, height_, width_);
 
-    // 3. motion energy vs previous frame (downsampled grid)
     if (has_prev_) {
         std::int64_t sad = 0;
         std::size_t n = 0;
@@ -99,7 +96,6 @@ QualityMotionGate::Result QualityMotionGate::evaluate(
         res.motion_energy = 1.0f;
     }
 
-    // 4. static-streak bookkeeping
     if (has_prev_ && res.motion_energy < static_threshold_) {
         ++consecutive_static_;
     } else {
@@ -108,7 +104,6 @@ QualityMotionGate::Result QualityMotionGate::evaluate(
     res.motion_skipped =
         consecutive_static_ >= static_skip_frames_ && static_skip_frames_ > 0;
 
-    // 5. prev <- cur for the next call
     for (std::size_t i = 0; i < width_ * height_; ++i) {
         prev_gray_[i] = gray_[i];
     }

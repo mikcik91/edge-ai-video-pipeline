@@ -42,7 +42,6 @@ TEST(LetterboxGeometry, TallSourcePadsHorizontally) {
 }
 
 TEST(Letterbox, SameSizeApplyCopiesExactly) {
-    // 4x2 source, 4x2 target: pure copy, no padding, no scaling artifacts
     const std::uint8_t src[4 * 2 * 3] = {
         10, 20, 30,  40, 50, 60,  70, 80, 90,  100, 110, 120,
         130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240};
@@ -75,7 +74,6 @@ TEST(Letterbox, PaddingIsConstantGray114) {
         EXPECT_EQ(q[1], 114u);
         EXPECT_EQ(q[2], 114u);
     }
-    // exact source content lands in the center
     EXPECT_EQ(pixel(1, 0)[0], 1u);
     EXPECT_EQ(pixel(1, 0)[1], 2u);
     EXPECT_EQ(pixel(1, 0)[2], 3u);
@@ -114,7 +112,6 @@ TEST(Letterbox, DownscaleKeepsAspectRatioAndGeometryConsistent) {
     std::vector<std::uint8_t> src(640 * 360 * 3, 7);
     std::vector<std::uint8_t> dst(640 * 640 * 3, 0);
     box.apply(src.data(), 640, 360, 640 * 3, dst.data());
-    // top pad row is gray, first content row is source color
     EXPECT_EQ(dst[0], 114u);
     EXPECT_EQ(dst[140u * 640u * 3u], 7u);
     EXPECT_EQ(dst[(140u + 359u) * 640u * 3u], 7u);
@@ -183,7 +180,7 @@ TEST(Letterbox, ApplyDoesNotAllocate) {
     t_alloc_count = 0;  // warmup
     box.apply(src.data(), sw, sh, sw * 3, dst.data());
 
-    t_alloc_count = 0;  // steady state
+    t_alloc_count = 0;
     for (int i = 0; i < 10; ++i) {
         box.apply(src.data(), sw, sh, sw * 3, dst.data());
     }

@@ -24,7 +24,6 @@ struct GateFixture {
                                  k_skip);
     }
 
-    // solid BGR color frame
     std::vector<std::uint8_t> solid(std::uint8_t b, std::uint8_t g,
                                     std::uint8_t r) const {
         std::vector<std::uint8_t> f(w * h * 3);
@@ -81,8 +80,8 @@ TEST(QualityMotionGate, IdenticalFramesAreStatic) {
     const auto r3 = gate.evaluate(frame.data());
     EXPECT_TRUE(r2.has_prev);
     EXPECT_FLOAT_EQ(r2.motion_energy, 0.0f);
-    EXPECT_FALSE(r2.motion_skipped);  // streak = 1 < 2
-    EXPECT_TRUE(r3.motion_skipped);   // streak = 2 >= 2
+    EXPECT_FALSE(r2.motion_skipped);
+    EXPECT_TRUE(r3.motion_skipped);
 }
 
 TEST(QualityMotionGate, MotionResetsStaticStreak) {
@@ -91,12 +90,11 @@ TEST(QualityMotionGate, MotionResetsStaticStreak) {
     const auto a = fx.solid(10, 20, 30);
     const auto b = fx.solid(200, 100, 50);
     gate.evaluate(a.data());
-    EXPECT_FALSE(gate.evaluate(a.data()).motion_skipped);  // streak 1
-    EXPECT_TRUE(gate.evaluate(a.data()).motion_skipped);   // streak 2
-    // big jump resets the streak
-    EXPECT_FALSE(gate.evaluate(b.data()).motion_skipped);  // streak 0
-    EXPECT_FALSE(gate.evaluate(b.data()).motion_skipped);  // streak 1
-    EXPECT_TRUE(gate.evaluate(b.data()).motion_skipped);   // streak 2
+    EXPECT_FALSE(gate.evaluate(a.data()).motion_skipped);
+    EXPECT_TRUE(gate.evaluate(a.data()).motion_skipped);
+    EXPECT_FALSE(gate.evaluate(b.data()).motion_skipped);
+    EXPECT_FALSE(gate.evaluate(b.data()).motion_skipped);
+    EXPECT_TRUE(gate.evaluate(b.data()).motion_skipped);
 }
 
 TEST(QualityMotionGate, ShiftedPatternYieldsMotionEnergy) {
@@ -120,7 +118,6 @@ TEST(QualityMotionGate, ShiftedPatternYieldsMotionEnergy) {
 }
 
 TEST(QualityMotionGate, LaplacianVarianceOfGradientIsFinite) {
-    // smooth diagonal gradient: low but well-defined variance, interior only
     std::vector<std::uint8_t> gray(16 * 16);
     for (std::size_t y = 0; y < 16; ++y) {
         for (std::size_t x = 0; x < 16; ++x) {
@@ -147,7 +144,7 @@ TEST(QualityMotionGate, EvaluateDoesNotAllocate) {
     gate.evaluate(frame.data());
     gate.evaluate(frame.data());
 
-    t_alloc_count = 0;  // steady state
+    t_alloc_count = 0;
     for (int i = 0; i < 10; ++i) {
         gate.evaluate(frame.data());
     }
