@@ -79,6 +79,7 @@ add_executable(unit_tests
     tests/test_triple_buffer.cpp
     tests/test_frame_pool.cpp
     tests/test_frame_pool_zero_alloc.cpp
+    tests/zero_alloc_counter.cpp
 )
 target_link_libraries(unit_tests PRIVATE pipeline_primitives gtest_main)
 
