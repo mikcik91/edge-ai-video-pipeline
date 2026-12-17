@@ -36,6 +36,7 @@ find_package(Threads REQUIRED)
 add_library(pipeline_primitives STATIC
     src/frame_pool.cpp
     src/simd_preprocess.cpp
+    src/simd_preprocess_letterbox.cpp
     src/quality_motion_gate.cpp
 )
 target_include_directories(pipeline_primitives PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -94,6 +95,7 @@ add_executable(unit_tests
     tests/test_frame_pool_zero_alloc.cpp
     tests/zero_alloc_counter.cpp
     tests/test_simd_preprocess.cpp
+    tests/test_letterbox.cpp
     tests/test_quality_motion_gate.cpp
 )
 target_link_libraries(unit_tests PRIVATE pipeline_primitives gtest_main)
