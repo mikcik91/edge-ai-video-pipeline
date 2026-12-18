@@ -1,0 +1,12 @@
+# LeakSanitizer suppressions for Job 2 (media/ML integration suite).
+# GLib/GStreamer keep static allocations alive on purpose (GType classes,
+# quarks, plugin registry). All of these surface as *indirect* leaks whose
+# stacks end at stripped libglib frames: system libglib ships without debug
+# symbols, so no higher-level frame (g_type_create_instance, gst_init, ...)
+# is ever visible to LSan and per-site suppression is impossible without
+# debug symbols. Keep the rule set minimal — anything matching a project
+# frame here would hide a real leak of ours.
+# Stripped libglib frames (indirect leaks with no symbol info at all).
+leak:libglib
+# g_strdup_vprintf path inside glibc.
+leak:__vasprintf_internal

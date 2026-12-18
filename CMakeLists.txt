@@ -35,12 +35,48 @@ find_package(Threads REQUIRED)
 # No GStreamer, OpenCV or ONNX Runtime dependency.
 add_library(pipeline_primitives STATIC
     src/frame_pool.cpp
+    src/simd_preprocess.cpp
+    src/simd_preprocess_letterbox.cpp
+    src/quality_motion_gate.cpp
 )
 target_include_directories(pipeline_primitives PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(pipeline_primitives PUBLIC Threads::Threads)
 
+# The AVX2 kernel is compiled in its own TU so the rest of the library
+# stays portable; bgr_to_nchw() dispatches on CPU support at runtime.
+include(CheckCXXCompilerFlag)
+check_cxx_compiler_flag("-mavx2" COMPILER_SUPPORTS_AVX2)
+if(COMPILER_SUPPORTS_AVX2)
+    target_sources(pipeline_primitives PRIVATE src/simd_preprocess_avx2.cpp)
+    set_source_files_properties(src/simd_preprocess_avx2.cpp
+        PROPERTIES COMPILE_OPTIONS "-mavx2")
+    target_compile_definitions(pipeline_primitives PUBLIC PIPELINE_HAS_AVX2)
+endif()
+
 add_executable(edge_vision_runner src/main.cpp)
 target_link_libraries(edge_vision_runner PRIVATE pipeline_primitives)
+
+# Media/ML layer: GStreamer, OpenCV, ONNX Runtime. Kept out of
+# pipeline_primitives so the pure C++20 sanitizer suite never touches GLib.
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+    pkg_check_modules(GST IMPORTED_TARGET
+        gstreamer-1.0
+        gstreamer-app-1.0
+        gstreamer-video-1.0
+    )
+endif()
+if(GST_FOUND)
+    add_library(pipeline_core STATIC
+        src/gst_ingestor.cpp
+    )
+    target_link_libraries(pipeline_core PUBLIC
+        pipeline_primitives
+        PkgConfig::GST
+    )
+else()
+    message(STATUS "GStreamer not found - pipeline_core and integration_tests disabled")
+endif()
 
 include(FetchContent)
 FetchContent_Declare(
@@ -57,6 +93,10 @@ add_executable(unit_tests
     tests/test_triple_buffer.cpp
     tests/test_frame_pool.cpp
     tests/test_frame_pool_zero_alloc.cpp
+    tests/zero_alloc_counter.cpp
+    tests/test_simd_preprocess.cpp
+    tests/test_letterbox.cpp
+    tests/test_quality_motion_gate.cpp
 )
 target_link_libraries(unit_tests PRIVATE pipeline_primitives gtest_main)
 
@@ -67,4 +107,12 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.18)
     gtest_discover_tests(unit_tests DISCOVERY_MODE PRE_TEST)
 else()
     gtest_discover_tests(unit_tests)
+endif()
+
+if(GST_FOUND)
+    add_executable(integration_tests
+        tests/test_gst_ingestor.cpp
+    )
+    target_link_libraries(integration_tests PRIVATE pipeline_core gtest_main)
+    gtest_discover_tests(integration_tests DISCOVERY_MODE PRE_TEST)
 endif()
