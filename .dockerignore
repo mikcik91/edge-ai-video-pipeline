@@ -1,0 +1,10 @@
+build*/
+build-*/
+.git/
+.github/
+third_party/
+models/
+req/
+.vscode/
+*.code-workspace
+*.jsonl
