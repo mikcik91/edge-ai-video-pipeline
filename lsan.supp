@@ -8,5 +8,9 @@
 # frame here would hide a real leak of ours.
 # Stripped libglib frames (indirect leaks with no symbol info at all).
 leak:libglib
+# Prebuilt libonnxruntime.so: one-time process-lifetime allocations
+# (env/thread-pool globals); the binary ships stripped so no finer-grained
+# suppression is possible.
+leak:libonnxruntime
 # g_strdup_vprintf path inside glibc.
 leak:__vasprintf_internal

@@ -12,3 +12,5 @@ __pycache__/
 *.avi
 *.jsonl
 req/
+third_party/
+models/*.jpg
