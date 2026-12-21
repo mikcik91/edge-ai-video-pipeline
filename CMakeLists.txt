@@ -39,6 +39,7 @@ add_library(pipeline_primitives STATIC
     src/simd_preprocess_letterbox.cpp
     src/quality_motion_gate.cpp
     src/nms_tracker.cpp
+    src/latency_histogram.cpp
 )
 target_include_directories(pipeline_primitives PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(pipeline_primitives PUBLIC Threads::Threads)
@@ -112,6 +113,7 @@ add_executable(unit_tests
     tests/test_letterbox.cpp
     tests/test_quality_motion_gate.cpp
     tests/test_nms_tracker.cpp
+    tests/test_latency_histogram.cpp
 )
 target_link_libraries(unit_tests PRIVATE pipeline_primitives gtest_main)
 
