@@ -38,6 +38,7 @@ add_library(pipeline_primitives STATIC
     src/simd_preprocess.cpp
     src/simd_preprocess_letterbox.cpp
     src/quality_motion_gate.cpp
+    src/nms_tracker.cpp
 )
 target_include_directories(pipeline_primitives PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(pipeline_primitives PUBLIC Threads::Threads)
@@ -66,6 +67,12 @@ if(PkgConfig_FOUND)
         gstreamer-video-1.0
     )
 endif()
+
+# ONNX Runtime: prebuilt under third_party/onnxruntime or a system prefix.
+find_path(ONNXRUNTIME_INCLUDE_DIR onnxruntime_cxx_api.h
+    PATHS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime/include)
+find_library(ONNXRUNTIME_LIB onnxruntime
+    PATHS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime/lib)
 if(GST_FOUND)
     add_library(pipeline_core STATIC
         src/gst_ingestor.cpp
@@ -74,8 +81,15 @@ if(GST_FOUND)
         pipeline_primitives
         PkgConfig::GST
     )
+    if(ONNXRUNTIME_INCLUDE_DIR AND ONNXRUNTIME_LIB)
+        target_sources(pipeline_core PRIVATE src/onnx_inference_engine.cpp)
+        target_include_directories(pipeline_core SYSTEM PUBLIC
+            ${ONNXRUNTIME_INCLUDE_DIR})
+        target_link_libraries(pipeline_core PUBLIC ${ONNXRUNTIME_LIB})
+        set(PIPELINE_CORE_HAS_ONNX ON)
+    endif()
 else()
-    message(STATUS "GStreamer not found - pipeline_core and integration_tests disabled")
+    message(STATUS "GStreamer not found - pipeline_core and integration tests disabled")
 endif()
 
 include(FetchContent)
@@ -97,6 +111,7 @@ add_executable(unit_tests
     tests/test_simd_preprocess.cpp
     tests/test_letterbox.cpp
     tests/test_quality_motion_gate.cpp
+    tests/test_nms_tracker.cpp
 )
 target_link_libraries(unit_tests PRIVATE pipeline_primitives gtest_main)
 
@@ -115,4 +130,15 @@ if(GST_FOUND)
     )
     target_link_libraries(integration_tests PRIVATE pipeline_core gtest_main)
     gtest_discover_tests(integration_tests DISCOVERY_MODE PRE_TEST)
+endif()
+
+if(PIPELINE_CORE_HAS_ONNX)
+    add_executable(onnx_integration_tests
+        tests/test_onnx_inference.cpp
+    )
+    target_link_libraries(onnx_integration_tests PRIVATE pipeline_core gtest_main)
+    target_compile_definitions(onnx_integration_tests PRIVATE
+        YOLO_MODEL_PATH="${CMAKE_CURRENT_SOURCE_DIR}/models/yolov8n.onnx"
+        BUS_IMAGE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/models/bus.jpg")
+    gtest_discover_tests(onnx_integration_tests DISCOVERY_MODE PRE_TEST)
 endif()
