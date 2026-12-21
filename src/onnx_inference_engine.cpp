@@ -68,9 +68,14 @@ bool OnnxInferenceEngine::init() {
     }
 }
 
-bool OnnxInferenceEngine::bind_input(std::size_t slot, float* buffer) {
+bool OnnxInferenceEngine::bind_input(std::size_t slot, float* buffer,
+                                     std::size_t buffer_elements) {
     if (slot >= inputs_.size() || buffer == nullptr || input_elements_ == 0) {
         error_ = "invalid slot or buffer";
+        return false;
+    }
+    if (buffer_elements < input_elements_) {
+        error_ = "input buffer smaller than the model expects";
         return false;
     }
     try {

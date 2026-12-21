@@ -43,6 +43,20 @@ TEST(OnnxInference, InitLoadsYolov8nShapes) {
     EXPECT_EQ(engine.output_anchors(), 8400u);
 }
 
+TEST(OnnxInference, BindInputRejectsUndersizedBuffer) {
+    if (!file_exists(YOLO_MODEL_PATH)) {
+        GTEST_SKIP() << "model not downloaded";
+    }
+    OnnxInferenceEngine::Config cfg;
+    cfg.model_path = YOLO_MODEL_PATH;
+    OnnxInferenceEngine engine(cfg);
+    ASSERT_TRUE(engine.init()) << engine.last_error();
+
+    std::vector<float> tiny(1000, 0.0f);
+    EXPECT_FALSE(engine.bind_input(0, tiny.data(), tiny.size()));
+    EXPECT_NE(engine.last_error(), "");
+}
+
 TEST(OnnxInference, ZeroTensorRunIsSafe) {
     if (!file_exists(YOLO_MODEL_PATH)) {
         GTEST_SKIP() << "model not downloaded";
@@ -53,7 +67,7 @@ TEST(OnnxInference, ZeroTensorRunIsSafe) {
     ASSERT_TRUE(engine.init()) << engine.last_error();
 
     std::vector<float> zeros(engine.input_elements(), 0.0f);
-    ASSERT_TRUE(engine.bind_input(0, zeros.data())) << engine.last_error();
+    ASSERT_TRUE(engine.bind_input(0, zeros.data(), zeros.size())) << engine.last_error();
 
     Detection dets[pipeline::kMaxDetections];
     const std::size_t n = engine.run(0, dets);
@@ -105,7 +119,7 @@ TEST(OnnxInference, EndToEndBusImageDetectsObjects) {
     cfg.model_path = YOLO_MODEL_PATH;
     OnnxInferenceEngine engine(cfg);
     ASSERT_TRUE(engine.init()) << engine.last_error();
-    ASSERT_TRUE(engine.bind_input(0, tensor)) << engine.last_error();
+    ASSERT_TRUE(engine.bind_input(0, tensor, 3u * 640u * 640u)) << engine.last_error();
 
     Detection dets[pipeline::kMaxDetections];
     const std::size_t n = engine.run(0, dets);

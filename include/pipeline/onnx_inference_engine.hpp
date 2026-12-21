@@ -45,8 +45,9 @@ public:
 
     /// Binds a slot's pre-allocated NCHW float buffer as an ONNX input
     /// tensor over the buffer (no copy; ORT reads it in place during Run).
-    /// buffer must hold input_elements() floats. Slot indices are 0-based.
-    bool bind_input(std::size_t slot, float* buffer);
+    /// buffer_elements must be >= input_elements(); slot indices are 0-based.
+    bool bind_input(std::size_t slot, float* buffer,
+                    std::size_t buffer_elements);
 
     /// Runs inference for a bound slot: decode -> confidence filter ->
     /// Fast NMS -> greedy IoU tracking. Writes up to kMaxDetections

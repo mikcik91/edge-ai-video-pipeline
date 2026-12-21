@@ -121,6 +121,10 @@ bool GstStreamIngestor::copy_into_slot(const gst::MappedVideoFrame& mapped,
                                        FrameHandle& out, FrameInfo& info) {
     const std::size_t row_bytes = static_cast<std::size_t>(mapped.width()) * 3u;
     const std::size_t needed = row_bytes * mapped.height();
+    if (needed > max_frame_bytes_) {
+        error_ = "frame exceeds configured maximum size";
+        return false;
+    }
     if (needed > pool_.slot_size()) {
         error_ = "frame does not fit pool slot";
         return false;
