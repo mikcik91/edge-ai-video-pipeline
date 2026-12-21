@@ -80,4 +80,18 @@ TEST(TripleBuffer, StressProducerFasterThanConsumer) {
     EXPECT_EQ(consumed.load() + buf.dropped_count(), kItems);
 }
 
+TEST(TripleBuffer, ReleaseAllClearsStoredFrames) {
+    TripleBuffer<std::uint64_t> buf;
+    buf.publish(1);
+    buf.publish(2);
+    buf.release_all();
+
+    std::uint64_t out = 0;
+    EXPECT_FALSE(buf.consume(out));
+    // buffer is reusable after release_all
+    buf.publish(7);
+    EXPECT_TRUE(buf.consume(out));
+    EXPECT_EQ(out, 7u);
+}
+
 }  // namespace

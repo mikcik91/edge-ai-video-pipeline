@@ -148,6 +148,31 @@ TEST(GstStreamIngestor, RestartWithNewPipeline) {
     EXPECT_TRUE(ingestor.eos());
 }
 
+TEST(GstStreamIngestor, MaxFrameSizeRejectsOversizedFrames) {
+    FramePool pool(320 * 240 * 3, 2);
+    ASSERT_TRUE(pool.init());
+
+    GstStreamIngestor ingestor(pool);
+    // raw BGR region limit smaller than the actual frame
+    ingestor.set_max_frame_size(320 * 240 * 3 - 1);
+    ASSERT_TRUE(ingestor.start(
+        "videotestsrc pattern=black num-buffers=2 "
+        "! video/x-raw,width=320,height=240,framerate=30/1"));
+
+    FrameHandle handle;
+    GstStreamIngestor::FrameInfo info;
+    EXPECT_FALSE(ingestor.next_frame(handle, info));
+    EXPECT_EQ(ingestor.last_error(), "frame exceeds configured maximum size");
+
+    // raising the limit lets the same pipeline through
+    ingestor.set_max_frame_size(320 * 240 * 3);
+    ingestor.stop();
+    ASSERT_TRUE(ingestor.start(
+        "videotestsrc pattern=black num-buffers=1 "
+        "! video/x-raw,width=320,height=240,framerate=30/1"));
+    EXPECT_TRUE(ingestor.next_frame(handle, info));
+}
+
 TEST(GstStreamIngestor, NotStartedNextFrameIsSafe) {
     FramePool pool(64 * 64 * 3, 1);
     ASSERT_TRUE(pool.init());

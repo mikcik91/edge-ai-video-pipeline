@@ -57,6 +57,16 @@ public:
 
     bool running() const noexcept { return appsink_ != nullptr; }
     bool eos() const noexcept { return eos_.load(std::memory_order_acquire); }
+    bool failed() const noexcept { return failed_.load(std::memory_order_acquire); }
+
+    /// Optional upper bound on the copied frame size in bytes. Frames
+    /// larger than this are rejected with an error instead of being
+    /// copied. Default: no bound beyond the pool slot size. Must be set
+    /// before start(); the orchestrator uses it to protect the raw BGR
+    /// region of the slot layout.
+    void set_max_frame_size(std::size_t bytes) noexcept {
+        max_frame_bytes_ = bytes;
+    }
     /// Diagnostic of the most recent failure or drop; cleared after each
     /// successfully copied frame. Fatal conditions are tracked separately
     /// (eos()/next_frame() result), so a stale message never aborts pulls.
@@ -77,6 +87,7 @@ private:
     // error_ is written by the pull thread (and by start/stop on the
     // owning thread); no other thread reads it concurrently.
     std::string error_;
+    std::size_t max_frame_bytes_ = static_cast<std::size_t>(-1);
     std::atomic<bool> eos_{false};
     std::atomic<bool> failed_{false};
     std::atomic<bool> stopping_{false};

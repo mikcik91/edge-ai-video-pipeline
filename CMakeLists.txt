@@ -39,6 +39,7 @@ add_library(pipeline_primitives STATIC
     src/simd_preprocess_letterbox.cpp
     src/quality_motion_gate.cpp
     src/nms_tracker.cpp
+    src/latency_histogram.cpp
 )
 target_include_directories(pipeline_primitives PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(pipeline_primitives PUBLIC Threads::Threads)
@@ -53,9 +54,6 @@ if(COMPILER_SUPPORTS_AVX2)
         PROPERTIES COMPILE_OPTIONS "-mavx2")
     target_compile_definitions(pipeline_primitives PUBLIC PIPELINE_HAS_AVX2)
 endif()
-
-add_executable(edge_vision_runner src/main.cpp)
-target_link_libraries(edge_vision_runner PRIVATE pipeline_primitives)
 
 # Media/ML layer: GStreamer, OpenCV, ONNX Runtime. Kept out of
 # pipeline_primitives so the pure C++20 sanitizer suite never touches GLib.
@@ -82,11 +80,20 @@ if(GST_FOUND)
         PkgConfig::GST
     )
     if(ONNXRUNTIME_INCLUDE_DIR AND ONNXRUNTIME_LIB)
-        target_sources(pipeline_core PRIVATE src/onnx_inference_engine.cpp)
+        target_sources(pipeline_core PRIVATE
+            src/onnx_inference_engine.cpp
+            src/pipeline_orchestrator.cpp
+            src/telemetry_exporter.cpp
+        )
         target_include_directories(pipeline_core SYSTEM PUBLIC
-            ${ONNXRUNTIME_INCLUDE_DIR})
+            ${ONNXRUNTIME_INCLUDE_DIR}
+            ${CMAKE_CURRENT_SOURCE_DIR}/third_party
+        )
         target_link_libraries(pipeline_core PUBLIC ${ONNXRUNTIME_LIB})
         set(PIPELINE_CORE_HAS_ONNX ON)
+
+        add_executable(edge_vision_runner src/main.cpp)
+        target_link_libraries(edge_vision_runner PRIVATE pipeline_core)
     endif()
 else()
     message(STATUS "GStreamer not found - pipeline_core and integration tests disabled")
@@ -112,6 +119,7 @@ add_executable(unit_tests
     tests/test_letterbox.cpp
     tests/test_quality_motion_gate.cpp
     tests/test_nms_tracker.cpp
+    tests/test_latency_histogram.cpp
 )
 target_link_libraries(unit_tests PRIVATE pipeline_primitives gtest_main)
 
@@ -135,6 +143,7 @@ endif()
 if(PIPELINE_CORE_HAS_ONNX)
     add_executable(onnx_integration_tests
         tests/test_onnx_inference.cpp
+        tests/test_pipeline_integration.cpp
     )
     target_link_libraries(onnx_integration_tests PRIVATE pipeline_core gtest_main)
     target_compile_definitions(onnx_integration_tests PRIVATE
