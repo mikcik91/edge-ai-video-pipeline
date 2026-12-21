@@ -96,6 +96,16 @@ public:
         return dropped_.load(std::memory_order_relaxed);
     }
 
+    /// Releases all stored items (move-assigns empty T into every slot)
+    /// and resets the packed state. For shutdown draining only: no
+    /// producer/consumer may be active concurrently.
+    void release_all() noexcept {
+        for (auto& s : slots_) {
+            s = T{};
+        }
+        shared_.store(pack({0, 1, 2, 0}), std::memory_order_relaxed);
+    }
+
 private:
     template <typename U>
     bool publish_impl(U&& value) {
