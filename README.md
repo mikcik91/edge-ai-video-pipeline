@@ -10,12 +10,39 @@ on hot paths and lock-free frame transport.
 
 | Stage | Component | State |
 | :--- | :--- | :--- |
-| Primitives | `SPSCRingBuffer` (Block / DropNewest), `TripleBuffer`, 64-slot bitmask `FramePool` + RAII `FrameHandle` | done, tested under ASan/UBSan + TSan |
-| Stage 1 | `GstStreamIngestor` — GStreamer C-API RAII, stride-safe frame copy into pool slots, EOS/error handling | done, integration tests |
+| Primitives | `SPSCRingBuffer` (Block / DropNewest), `TripleBuffer`, 64-slot bitmask `FramePool` + RAII `FrameHandle` | done, ASan/UBSan + TSan clean |
+| Stage 1 | `GstStreamIngestor` — GStreamer C-API RAII, stride-safe copy into pool slots, EOS/error handling | done, integration tests |
 | Stage 2 | AVX2 BGR→NCHW kernel + scalar fallback (runtime dispatch), Laplacian blur + L1/SAD motion gate, bilinear letterbox | done, unit tests |
-| Stage 3 | ONNX Runtime inference (pre-bound tensors), YOLOv8 decode, Fast NMS, greedy IoU tracker | planned |
-| Stage 4 | 4-thread orchestrator (`std::jthread`), latency histograms, async JSONL exporter | planned |
-| DevOps | Dockerfile, split GitHub Actions CI (sanitizer suite + media/ML suite) | planned |
+| Stage 3 | ONNX Runtime inference (pre-bound tensors), YOLOv8 decode, Fast NMS, greedy IoU tracker | done, end-to-end tests |
+| Stage 4 | 4-thread orchestrator, latency histograms (p50–p99.9), batched JSONL telemetry, CLI runner | done, integration tests |
+| DevOps | Dockerfile (multi-stage), two-tier GitHub Actions CI, helper scripts | done |
+
+Toolchain note: `std::jthread`/`std::stop_token` require GCC 10+; on
+GCC 9 the orchestrator uses `std::thread` with an atomic stop flag. The
+thread lifecycle is isolated in `PipelineOrchestrator`.
+
+## Quick start
+
+```bash
+# Ubuntu/WSL2: installs GStreamer, CMake, ONNX Runtime, nlohmann_json,
+# the YOLOv8n model and the test image
+./scripts/setup_wsl_deps.sh
+
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+
+# 90-frame synthetic stream at 30 fps, telemetry to a file
+LD_LIBRARY_PATH=third_party/onnxruntime/lib \
+  ./build/edge_vision_runner \
+  --gst-pipeline "videotestsrc is-live=true pattern=ball num-buffers=90 ! video/x-raw,framerate=30/1" \
+  --telemetry telemetry.jsonl
+
+# analyze the telemetry
+python3 scripts/benchmark_report.py telemetry.jsonl --plot
+```
+
+CLI options: `--gst-pipeline` (gst-launch source fragment), `--model`,
+`--telemetry`, `--help`. `SIGINT` shuts the pipeline down cleanly.
 
 ## Architecture
 
@@ -30,50 +57,58 @@ flowchart LR
     S2 --> R2[SPSC #2 · DropNewest]
     R2 --> S3["Stage 3: ONNX + NMS + IoU tracker"]
     S3 --> R3[SPSC #3 · DropNewest]
-    R3 --> S4[Stage 4: telemetry + JSONL]
-    FP[(FramePool · 64 slots<br/>atomic bitmask)] -.-> I
+    R3 --> S4[Stage 4: histograms + JSONL]
+    FP[(FramePool · N slots<br/>atomic bitmask)] -.-> I
     FP -.-> S2
 ```
 
-Ownership of each pre-allocated `FrameSlot` moves linearly via a
-move-only RAII `FrameHandle`; destroying the handle returns the slot
-bit to the pool, from any pipeline stage.
+Ownership of each pre-allocated slot moves linearly via a move-only RAII
+`FrameHandle`; destroying the handle returns the slot bit to the pool,
+from any pipeline stage. On EOS every stage drains its input buffer
+before exiting; `stop()` additionally drains the transports so no slot
+is leaked.
 
 ## Key design points
 
-- **Zero steady-state allocations.** Frames move through a pre-allocated
-  64-slot pool; an `operator new` counter in the test binary asserts
-  zero allocations across steady-state kernel, gate and pool loops.
+- **Zero steady-state allocations.** Frames move through a
+  pre-allocated pool; an `operator new` counter in the test binary
+  asserts zero allocations across steady-state kernel, gate, NMS and
+  pool loops.
 - **Lock-free transport.** SPSC ring buffers with explicit
   `memory_order_acquire`/`release`, cache-line padding to avoid false
   sharing; the triple buffer gives wait-free latest-frame handover.
 - **Portable SIMD.** The AVX2 kernel lives in its own translation unit
   compiled with `-mavx2`; `bgr_to_nchw()` dispatches at runtime via
-  `__builtin_cpu_supports`, so the same binary also runs on CPUs
-  without AVX2.
-- **Clean sanitizer CI split.** `pipeline_primitives` is pure C++20 (no
-  GLib/ONNX), so ASan/UBSan/TSan runs never touch third-party libraries;
-  `lsan.supp` suppresses only known, intentional GLib static
-  allocations in the integration suite.
+  `__builtin_cpu_supports`.
+- **Slot layout.** Each pool slot carries the raw BGR frame, grayscale
+  scratch, letterbox target, NCHW tensor, detection array and stage
+  timestamps at fixed offsets (`SlotLayout`); oversized frames are
+  rejected before copying.
+- **Clean sanitizer split.** `pipeline_primitives` is pure C++20 (no
+  GLib/ONNX), so ASan/UBSan/TSan unit runs never touch third-party
+  libraries; `lsan.supp` suppresses only known, intentional GLib/ORT
+  static allocations in the media suite.
 
 ## Build & test
 
-Prerequisites: CMake ≥ 3.16, GCC/Clang with C++20 (`-std=c++2a`),
-GStreamer dev packages (`gstreamer-1.0`, `gstreamer-app-1.0`,
-`gstreamer-video-1.0`). On Ubuntu/WSL2:
-
-```bash
-sudo apt install libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-    gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
-```
-
-Release build and tests:
+Prerequisites: CMake ≥ 3.16, GCC/Clang with C++20, GStreamer dev
+packages, ONNX Runtime and nlohmann/json (both gitignored — fetched by
+`scripts/setup_wsl_deps.sh` or the CI workflow).
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-./build/unit_tests          # pure C++20 primitives: 41 tests
-./build/integration_tests   # GStreamer ingest: 8 tests
+
+./build/unit_tests              # pure C++20 primitives: 63 tests
+./build/integration_tests       # GStreamer ingest: 9 tests
+./build/onnx_integration_tests  # inference + orchestrator: 8 tests
+```
+
+The ONNX tests need `libonnxruntime.so` on the loader path and the
+model assets:
+
+```bash
+LD_LIBRARY_PATH=third_party/onnxruntime/lib ./build/onnx_integration_tests
 ```
 
 Sanitizer builds:
@@ -81,8 +116,11 @@ Sanitizer builds:
 ```bash
 cmake -S . -B build-asan -G Ninja -DENABLE_SANITIZERS=ON -DCMAKE_BUILD_TYPE=Debug
 cmake --build build-asan -j
-G_SLICE=always-malloc LSAN_OPTIONS=suppressions=lsan.supp ./build-asan/unit_tests
-G_SLICE=always-malloc LSAN_OPTIONS=suppressions=lsan.supp ./build-asan/integration_tests
+G_SLICE=always-malloc LSAN_OPTIONS=suppressions=lsan.supp \
+  ./build-asan/unit_tests
+G_SLICE=always-malloc LSAN_OPTIONS=suppressions=lsan.supp \
+  LD_LIBRARY_PATH=third_party/onnxruntime/lib \
+  ./build-asan/onnx_integration_tests
 
 cmake -S . -B build-tsan -G Ninja -DENABLE_TSAN=ON -DCMAKE_BUILD_TYPE=Debug
 cmake --build build-tsan -j
@@ -90,25 +128,72 @@ cmake --build build-tsan -j
 ```
 
 `ENABLE_WARNINGS_AS_ERRORS` is ON by default (`-Wall -Wextra -Wpedantic
--Werror`).
+-Werror`). TSan on the media suites reports known false positives
+inside GLib/GStreamer — run TSan on the pure unit suite only.
+
+## CI
+
+`.github/workflows/ci.yml` runs two jobs on every push and PR:
+
+1. **Pure C++20 sanitizers** — ASan+UBSan and TSan on `unit_tests` only;
+   no GStreamer/ONNX/assets needed, zero third-party false positives.
+2. **Media/ML integration** — fetches ONNX Runtime, nlohmann/json and
+   the model assets, then runs all test binaries under ASan with
+   `G_SLICE=always-malloc` and `lsan.supp` suppressions.
+
+## Docker
+
+Multi-stage build: a builder stage installs the toolchain and fetches
+the gitignored assets, the runtime stage contains only the runner,
+GStreamer plugins and `libonnxruntime.so`.
+
+```bash
+docker build -t edge-vision .
+docker run --rm edge-vision \
+  --gst-pipeline "videotestsrc num-buffers=90" \
+  --telemetry /tmp/telemetry.jsonl
+```
+
+## Benchmark
+
+Run the CLI on a fixed synthetic stream and analyze the JSONL telemetry:
+
+```bash
+LD_LIBRARY_PATH=third_party/onnxruntime/lib ./build/edge_vision_runner \
+  --gst-pipeline "videotestsrc is-live=true pattern=ball num-buffers=300 ! video/x-raw,framerate=30/1" \
+  --telemetry bench.jsonl
+python3 scripts/benchmark_report.py bench.jsonl --plot
+```
+
+The report prints nearest-rank p50/p95/p99/p99.9 for end-to-end,
+preprocess and inference latencies plus the final health snapshot
+(frames, drops, motion-skip rate, FPS); `--plot` saves histograms with
+matplotlib. Example on a WSL2 x86-64 CPU (single intra-op thread,
+YOLOv8n @ 640×640): inference-bound at ~9 FPS, preprocess ~5 ms,
+inference ~133 ms, end-to-end p50 dominated by the bounded slot-pool
+queue.
 
 ## Repository layout
 
 ```text
 include/pipeline/   public headers (ring buffer, triple buffer, frame pool,
-                    SIMD preprocess, quality/motion gate, GStreamer RAII/ingestor)
-src/                implementations
+                    frame slot layout, SIMD preprocess, quality/motion gate,
+                    NMS/tracker, histogram, GStreamer RAII/ingestor,
+                    ONNX engine, orchestrator, telemetry exporter)
+src/                implementations + CLI main.cpp
 tests/              GoogleTest suites + shared zero-alloc counter
+scripts/            setup_wsl_deps.sh, download_model.py, benchmark_report.py
+.github/workflows/  two-tier CI
+Dockerfile          multi-stage build
+lsan.supp           LeakSanitizer suppressions for GLib/ORT allocations
+third_party/        ONNX Runtime + nlohmann/json (gitignored, fetched)
+models/             yolov8n.onnx + bus.jpg (gitignored, fetched)
 req/                project specification (local, gitignored)
-lsan.supp           LeakSanitizer suppressions for GLib static allocations
 ```
 
-## Roadmap
+## v2 extensions (post-MVP)
 
-1. ONNX Runtime engine with pre-bound per-slot input tensors, YOLOv8
-   output decoding, Fast NMS and greedy IoU tracker.
-2. Multi-threaded orchestrator wiring all four stages with
-   `std::jthread` / `std::stop_token`, latency histograms (p50–p99.9)
-   and async JSONL telemetry.
-3. Docker multi-stage build, two-tier GitHub Actions CI, benchmark
-   scripts and docs.
+- Live RTSP ingest with reconnect backoff and QoS feedback.
+- Hungarian assignment + Kalman filter tracking; MOG2 motion gate.
+- ARM NEON variant of the BGR→NCHW kernel (Jetson / Raspberry Pi).
+- Diagnostic video egress (`appsrc ! x264enc ! mp4mux ! filesink`).
