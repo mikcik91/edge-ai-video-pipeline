@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # Job 1: pure C++20 suite. pipeline_primitives has no GLib/ONNX
+  # dependency, so sanitizer runs never touch third-party libraries and
+  # produce zero false positives. No media assets needed.
+  sanitizers:
+    name: Pure C++20 sanitizers (ASan+UBSan / TSan)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build
+      - name: Configure ASan+UBSan
+        run: cmake -S . -B build-asan -G Ninja -DENABLE_SANITIZERS=ON -DCMAKE_BUILD_TYPE=Debug
+      - name: Build and run ASan+UBSan unit tests
+        run: |
+          cmake --build build-asan -j
+          ./build-asan/unit_tests
+      - name: Configure TSan
+        run: cmake -S . -B build-tsan -G Ninja -DENABLE_TSAN=ON -DCMAKE_BUILD_TYPE=Debug
+      - name: Build and run TSan unit tests
+        run: |
+          cmake --build build-tsan -j
+          ./build-tsan/unit_tests
+
+  # Job 2: media/ML integration. Fetches the gitignored third-party and
+  # model assets, then runs the GStreamer ingest and end-to-end YOLO
+  # suites under ASan with GLib/ORT leak suppressions.
+  integration:
+    name: Media/ML integration (ASan + LSan suppressions)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain and GStreamer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config curl ca-certificates python3 \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            gstreamer1.0-libav
+      - name: Fetch ONNX Runtime
+        run: |
+          mkdir -p third_party
+          curl -sL https://github.com/microsoft/onnxruntime/releases/download/v1.17.1/onnxruntime-linux-x64-1.17.1.tgz \
+            | tar -xz -C third_party
+          mv third_party/onnxruntime-linux-x64-1.17.1 third_party/onnxruntime
+      - name: Fetch nlohmann/json
+        run: |
+          mkdir -p third_party/nlohmann
+          curl -sL https://github.com/nlohmann/json/releases/download/v3.11.3/json.hpp \
+            -o third_party/nlohmann/json.hpp
+      - name: Fetch model and test image
+        run: python3 scripts/download_model.py
+      - name: Configure ASan+UBSan
+        run: cmake -S . -B build-asan -G Ninja -DENABLE_SANITIZERS=ON -DCMAKE_BUILD_TYPE=Debug
+      - name: Build
+        run: cmake --build build-asan -j
+      - name: Run unit tests
+        run: ./build-asan/unit_tests
+      - name: Run GStreamer integration tests
+        env:
+          G_SLICE: always-malloc
+          LSAN_OPTIONS: suppressions=lsan.supp
+          LD_LIBRARY_PATH: ${{ github.workspace }}/third_party/onnxruntime/lib
+        run: ./build-asan/integration_tests
+      - name: Run end-to-end inference and orchestrator tests
+        env:
+          G_SLICE: always-malloc
+          LSAN_OPTIONS: suppressions=lsan.supp
+          LD_LIBRARY_PATH: ${{ github.workspace }}/third_party/onnxruntime/lib
+        run: ./build-asan/onnx_integration_tests
