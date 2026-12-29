@@ -92,8 +92,12 @@ TEST(OnnxInference, EndToEndBusImageDetectsObjects) {
     ASSERT_TRUE(pool.init());
 
     GstStreamIngestor ingestor(pool);
+    // jpegdec on Ubuntu 22.04 (GStreamer 1.20 + libjpeg-turbo) fails with
+    // "Improper call to JPEG library in state 205" even for valid images;
+    // the FFmpeg mjpeg decoder works there and on focal.
     const std::string desc =
-        std::string("filesrc location=") + BUS_IMAGE_PATH + " ! jpegdec";
+        std::string("filesrc location=") + BUS_IMAGE_PATH +
+        " ! jpegparse ! avdec_mjpeg";
     ASSERT_TRUE(ingestor.start(desc)) << ingestor.last_error();
 
     FrameHandle raw;
