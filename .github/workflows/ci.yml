@@ -46,8 +46,12 @@ jobs:
           # which conflicts with libunwind-dev required by
           # libgstreamer1.0-dev (actions/runner-images#9546).
           sudo apt-get remove -y 'libunwind-*' || true
+          # libc6-dbg: without it LSan cannot symbolize libc frames, so the
+          # GLib g_strdup_vprintf leak (lsan.supp: __vasprintf_internal)
+          # shows up as a raw address and the suppression misses.
           sudo apt-get install -y --no-install-recommends \
             cmake ninja-build pkg-config curl ca-certificates python3 \
+            libc6-dbg \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             gstreamer1.0-libav
