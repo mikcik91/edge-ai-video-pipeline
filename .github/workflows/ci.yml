@@ -42,6 +42,10 @@ jobs:
       - name: Install toolchain and GStreamer
         run: |
           sudo apt-get update
+          # GitHub ubuntu-22.04 images ship LLVM's slotted libunwind-14,
+          # which conflicts with libunwind-dev required by
+          # libgstreamer1.0-dev (actions/runner-images#9546).
+          sudo apt-get remove -y 'libunwind-*' || true
           sudo apt-get install -y --no-install-recommends \
             cmake ninja-build pkg-config curl ca-certificates python3 \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
