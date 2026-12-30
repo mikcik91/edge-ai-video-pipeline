@@ -32,6 +32,13 @@ struct PipelineConfig {
     float conf_threshold = 0.25f;
 };
 
+/// Loads config fields from a JSON object file; missing keys keep their
+/// defaults, unknown keys are ignored. Values are type- and range-checked
+/// (e.g. num_slots in [1, 64], conf_threshold in [0, 1]). On failure
+/// returns false, error describes why and cfg is left unchanged.
+bool load_pipeline_config_json(const std::string& path, PipelineConfig& cfg,
+                               std::string& error);
+
 /// Wires the four pipeline stages on dedicated threads:
 ///   GstStreamIngestor -> TripleBuffer -> preprocess -> SPSC#2 ->
 ///   inference -> SPSC#3 -> telemetry

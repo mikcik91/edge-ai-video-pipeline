@@ -18,6 +18,7 @@ void on_sigint(int) {
 void print_usage(const char* prog) {
     std::printf(
         "usage: %s [options]\n"
+        "  --config <path.json>                  JSON config (CLI flags override)\n"
         "  --gst-pipeline <gst-launch fragment>  input source (default: "
         "videotestsrc pattern=ball)\n"
         "  --model <path.onnx>                   YOLOv8 model (default: "
@@ -31,21 +32,46 @@ void print_usage(const char* prog) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--help" || arg == "-h") {
+            print_usage(argv[0]);
+            return 0;
+        }
+    }
+
     pipeline::PipelineConfig cfg;
+    // First pass: load the JSON config, so CLI flags in the second pass
+    // override it regardless of argument order.
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]) == "--config") {
+            if (i + 1 >= argc) {
+                std::fprintf(stderr, "--config requires a path\n");
+                print_usage(argv[0]);
+                return 2;
+            }
+            std::string error;
+            if (!pipeline::load_pipeline_config_json(argv[i + 1], cfg,
+                                                     error)) {
+                std::fprintf(stderr, "config error: %s\n", error.c_str());
+                return 1;
+            }
+            ++i;
+        }
+    }
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         const auto value = [&]() -> std::string {
             return i + 1 < argc ? argv[++i] : std::string();
         };
-        if (arg == "--gst-pipeline") {
+        if (arg == "--config") {
+            (void)value();  // already loaded in the first pass
+        } else if (arg == "--gst-pipeline") {
             cfg.gst_pipeline = value();
         } else if (arg == "--model") {
             cfg.model_path = value();
         } else if (arg == "--telemetry") {
             cfg.telemetry_path = value();
-        } else if (arg == "--help" || arg == "-h") {
-            print_usage(argv[0]);
-            return 0;
         } else {
             std::fprintf(stderr, "unknown argument: %s\n", arg.c_str());
             print_usage(argv[0]);

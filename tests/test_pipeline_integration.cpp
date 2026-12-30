@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <fstream>
 #include <string>
 #include <thread>
@@ -137,6 +138,125 @@ TEST(PipelineOrchestrator, OversizedFramesAreRejectedWithoutCorruption) {
     EXPECT_EQ(s.frames_ingested, 0u) << "oversized frames must be rejected";
     EXPECT_EQ(s.frames_processed, 0u);
     EXPECT_EQ(s.pool_in_use, 0u);
+}
+
+TEST(PipelineConfigJson, ExampleConfigLoadsExpectedValues) {
+    PipelineConfig cfg;
+    std::string error;
+    ASSERT_TRUE(pipeline::load_pipeline_config_json(
+                    PIPELINE_EXAMPLE_CONFIG_PATH, cfg, error))
+        << error;
+    EXPECT_EQ(cfg.gst_pipeline, "videotestsrc pattern=ball");
+    EXPECT_EQ(cfg.model_path, "models/yolov8n.onnx");
+    EXPECT_EQ(cfg.telemetry_path, "telemetry.jsonl");
+    EXPECT_EQ(cfg.max_frame_width, 1280u);
+    EXPECT_EQ(cfg.max_frame_height, 720u);
+    EXPECT_EQ(cfg.num_slots, 16u);
+    EXPECT_EQ(cfg.letterbox_size, 640u);
+    EXPECT_EQ(cfg.motion_skip_frames, 3);
+    EXPECT_FLOAT_EQ(cfg.conf_threshold, 0.4f);
+}
+
+TEST(PipelineConfigJson, MissingKeysKeepDefaults) {
+    const std::string path =
+        std::string(::testing::TempDir()) + "/cfg_partial.json";
+    {
+        std::ofstream f(path);
+        f << R"({"conf_threshold": 0.5, "num_slots": 16})";
+    }
+    PipelineConfig cfg;
+    std::string error;
+    ASSERT_TRUE(pipeline::load_pipeline_config_json(path, cfg, error)) << error;
+    EXPECT_FLOAT_EQ(cfg.conf_threshold, 0.5f);
+    EXPECT_EQ(cfg.num_slots, 16u);
+    EXPECT_EQ(cfg.gst_pipeline, "videotestsrc pattern=ball");  // default
+    EXPECT_EQ(cfg.letterbox_size, 640u);  // default
+    std::remove(path.c_str());
+}
+
+TEST(PipelineConfigJson, InvalidJsonReturnsError) {
+    const std::string path =
+        std::string(::testing::TempDir()) + "/cfg_invalid.json";
+    {
+        std::ofstream f(path);
+        f << "not json";
+    }
+    PipelineConfig cfg;
+    std::string error;
+    EXPECT_FALSE(pipeline::load_pipeline_config_json(path, cfg, error));
+    EXPECT_NE(error, "");
+    std::remove(path.c_str());
+}
+
+TEST(PipelineConfigJson, WrongTypeReturnsError) {
+    const std::string path =
+        std::string(::testing::TempDir()) + "/cfg_wrongtype.json";
+    {
+        std::ofstream f(path);
+        f << R"({"num_slots": "eight"})";
+    }
+    PipelineConfig cfg;
+    std::string error;
+    EXPECT_FALSE(pipeline::load_pipeline_config_json(path, cfg, error));
+    EXPECT_NE(error, "");
+    std::remove(path.c_str());
+}
+
+TEST(PipelineConfigJson, MissingFileReturnsError) {
+    PipelineConfig cfg;
+    std::string error;
+    EXPECT_FALSE(pipeline::load_pipeline_config_json(
+        "/nonexistent/config.json", cfg, error));
+    EXPECT_NE(error, "");
+}
+
+// Helper for the validation tests below: writes contents to a temp file,
+// loads it and returns the loader result.
+bool load_from_string(const std::string& name, const std::string& contents,
+                      PipelineConfig& cfg, std::string& error) {
+    const std::string path =
+        std::string(::testing::TempDir()) + "/" + name;
+    {
+        std::ofstream f(path);
+        f << contents;
+    }
+    const bool ok = pipeline::load_pipeline_config_json(path, cfg, error);
+    std::remove(path.c_str());
+    return ok;
+}
+
+TEST(PipelineConfigJson, NonIntegerValuesReturnError) {
+    PipelineConfig cfg;
+    std::string error;
+    EXPECT_FALSE(load_from_string("cfg_neg.json", R"({"num_slots": -1})",
+                                  cfg, error));
+    EXPECT_FALSE(load_from_string("cfg_frac.json", R"({"num_slots": 8.5})",
+                                  cfg, error));
+    EXPECT_FALSE(load_from_string("cfg_bool.json",
+                                  R"({"conf_threshold": true})", cfg, error));
+}
+
+TEST(PipelineConfigJson, OutOfRangeValuesReturnError) {
+    PipelineConfig cfg;
+    std::string error;
+    EXPECT_FALSE(load_from_string("cfg_slots0.json", R"({"num_slots": 0})",
+                                  cfg, error));
+    EXPECT_FALSE(load_from_string("cfg_slots65.json", R"({"num_slots": 65})",
+                                  cfg, error));
+    EXPECT_FALSE(load_from_string("cfg_conf2.json",
+                                  R"({"conf_threshold": 2.0})", cfg, error));
+    EXPECT_FALSE(load_from_string("cfg_width0.json",
+                                  R"({"max_frame_width": 0})", cfg, error));
+}
+
+TEST(PipelineConfigJson, FailedLoadLeavesConfigUnchanged) {
+    PipelineConfig cfg;
+    cfg.num_slots = 8;
+    std::string error;
+    EXPECT_FALSE(load_from_string(
+        "cfg_partial_fail.json",
+        R"({"num_slots": 16, "conf_threshold": "x"})", cfg, error));
+    EXPECT_EQ(cfg.num_slots, 8u);
 }
 
 }  // namespace
