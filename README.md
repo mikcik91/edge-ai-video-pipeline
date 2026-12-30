@@ -1,5 +1,10 @@
 # High-Throughput Edge AI Video Inference & Telemetry Engine (C++20)
 
+![CI](https://github.com/mikcik91/edge-ai-video-pipeline/actions/workflows/ci.yml/badge.svg)
+![License](https://img.shields.io/github/license/mikcik91/edge-ai-video-pipeline)
+![C++](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=c%2B%2B&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker)
+
 Production-grade, multi-threaded edge video pipeline: native GStreamer
 ingest → allocation-free CV preprocessing with an AVX2 tensor-packing
 kernel → ONNX Runtime inference → async percentile telemetry. Designed
