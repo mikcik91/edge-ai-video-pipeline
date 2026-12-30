@@ -42,7 +42,21 @@ python3 scripts/benchmark_report.py telemetry.jsonl --plot
 ```
 
 CLI options: `--gst-pipeline` (gst-launch source fragment), `--model`,
-`--telemetry`, `--help`. `SIGINT` shuts the pipeline down cleanly.
+`--telemetry`, `--config`, `--help`. `SIGINT` shuts the pipeline down cleanly.
+
+## Configuration
+
+Every pipeline knob has a default and can be set in a JSON file; the CLI
+source flags (`--gst-pipeline`, `--model`, `--telemetry`) override the
+file regardless of argument order. Missing keys keep their defaults,
+unknown keys are ignored, and invalid values abort with exit code 1:
+
+```bash
+LD_LIBRARY_PATH=third_party/onnxruntime/lib \
+  ./build/edge_vision_runner --config config/pipeline_config.json
+```
+
+See `config/pipeline_config.json` for every key.
 
 ## Architecture
 

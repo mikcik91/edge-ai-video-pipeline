@@ -82,6 +82,7 @@ if(GST_FOUND)
     if(ONNXRUNTIME_INCLUDE_DIR AND ONNXRUNTIME_LIB)
         target_sources(pipeline_core PRIVATE
             src/onnx_inference_engine.cpp
+            src/pipeline_config.cpp
             src/pipeline_orchestrator.cpp
             src/telemetry_exporter.cpp
         )
@@ -148,6 +149,7 @@ if(PIPELINE_CORE_HAS_ONNX)
     target_link_libraries(onnx_integration_tests PRIVATE pipeline_core gtest_main)
     target_compile_definitions(onnx_integration_tests PRIVATE
         YOLO_MODEL_PATH="${CMAKE_CURRENT_SOURCE_DIR}/models/yolov8n.onnx"
-        BUS_IMAGE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/models/bus.jpg")
+        BUS_IMAGE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/models/bus.jpg"
+        PIPELINE_EXAMPLE_CONFIG_PATH="${CMAKE_CURRENT_SOURCE_DIR}/config/pipeline_config.json")
     gtest_discover_tests(onnx_integration_tests DISCOVERY_MODE PRE_TEST)
 endif()

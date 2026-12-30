@@ -1,0 +1,11 @@
+{
+  "gst_pipeline": "videotestsrc pattern=ball",
+  "model_path": "models/yolov8n.onnx",
+  "telemetry_path": "telemetry.jsonl",
+  "max_frame_width": 1280,
+  "max_frame_height": 720,
+  "num_slots": 16,
+  "letterbox_size": 640,
+  "motion_skip_frames": 3,
+  "conf_threshold": 0.4
+}
