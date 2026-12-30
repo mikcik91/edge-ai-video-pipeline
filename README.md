@@ -168,10 +168,23 @@ python3 scripts/benchmark_report.py bench.jsonl --plot
 The report prints nearest-rank p50/p95/p99/p99.9 for end-to-end,
 preprocess and inference latencies plus the final health snapshot
 (frames, drops, motion-skip rate, FPS); `--plot` saves histograms with
-matplotlib. Example on a WSL2 x86-64 CPU (single intra-op thread,
-YOLOv8n @ 640×640): inference-bound at ~9 FPS, preprocess ~5 ms,
-inference ~133 ms, end-to-end p50 dominated by the bounded slot-pool
-queue.
+matplotlib (requires `pip install matplotlib`).
+
+Measured on WSL2 x86-64 (single intra-op thread, YOLOv8n @ 640×640,
+300-frame live source @ 30 fps):
+
+| stage | p50 | p95 | p99 |
+| --- | --- | --- | --- |
+| end-to-end | 1063 ms | 1153 ms | 1177 ms |
+| preprocess | 5.6 ms | 12.5 ms | 20.9 ms |
+| inference | 135 ms | 190 ms | 217 ms |
+
+81 frames processed at 7.40 FPS, 5 motion-skipped. The pipeline is
+inference-bound: with the default pool of 8 slots, each frame queues
+behind the others, which dominates end-to-end latency at a 30 fps
+input. Source frames arriving while all pool slots are in flight are
+dropped by the ingest appsink and are not counted in the dropped
+counters (known limitation). Histograms: [docs/latency_histograms.png](docs/latency_histograms.png).
 
 ## Repository layout
 
