@@ -194,8 +194,11 @@ TEST(GstStreamIngestor, PoolExhaustionIsReportedNotCrashed) {
     ASSERT_TRUE(static_cast<bool>(held));
 
     GstStreamIngestor ingestor(pool);
+    // Live pacing matters: a non-live source can emit the whole short
+    // stream (and EOS) before the second next_frame, with the appsink
+    // dropping the intermediate frames, which fails this test randomly.
     ASSERT_TRUE(ingestor.start(
-        "videotestsrc pattern=ball num-buffers=3 "
+        "videotestsrc is-live=true pattern=ball num-buffers=5 "
         "! video/x-raw,width=320,height=240,framerate=30/1"));
 
     FrameHandle handle;
