@@ -15,7 +15,12 @@ on hot paths and lock-free frame transport.
 | Stage 2 | AVX2 BGR→NCHW kernel + scalar fallback (runtime dispatch), Laplacian blur + L1/SAD motion gate, bilinear letterbox | done, unit tests |
 | Stage 3 | ONNX Runtime inference (pre-bound tensors), YOLOv8 decode, Fast NMS, greedy IoU tracker | done, end-to-end tests |
 | Stage 4 | 4-thread orchestrator, latency histograms (p50–p99.9), batched JSONL telemetry, CLI runner | done, integration tests |
+| Config | JSON pipeline config (`--config`) with validated defaults; CLI source flags override the file | done, integration tests |
 | DevOps | Dockerfile (multi-stage), two-tier GitHub Actions CI, helper scripts | done |
+
+**MVP complete** — all phases of the specification are implemented and
+covered by CI (sanitizers, media/ML integration, end-to-end inference).
+Remaining items are post-MVP extensions listed below.
 
 Toolchain note: `std::jthread`/`std::stop_token` require GCC 10+; on
 GCC 9 the orchestrator uses `std::thread` with an atomic stop flag. The
