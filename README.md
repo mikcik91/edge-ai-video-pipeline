@@ -225,17 +225,11 @@ req/                project specification (local, gitignored)
 
 ## Third-party licenses
 
-Project code is MIT licensed (see `LICENSE`). Third-party components:
-
-| Component | License | Notes |
-| --- | --- | --- |
-| GStreamer and plugins | LGPL-2.1-or-later | Dynamically linked; keep license notices when redistributing. |
-| FFmpeg (via `gstreamer1.0-libav`) | LGPL-2.1 / GPL-2.0 depending on build | Used by tests and optional decoders; distributing binaries requires corresponding notices. |
-| ONNX Runtime | MIT | Prebuilt under `third_party/onnxruntime` (gitignored). |
-| nlohmann/json | MIT | Single header under `third_party/` (gitignored). |
-| GoogleTest | BSD-3-Clause | Tests only, fetched by CMake. |
-| YOLOv8n model weights (ultralytics) | AGPL-3.0 | Downloaded by `scripts/download_model.py` and the Dockerfile; **not** part of this repository. Commercial use requires an Ultralytics license. |
-| `bus.jpg` test image | COCO/ultralytics asset | Downloaded for local tests; not part of this repository. |
+Project code is MIT licensed (see `LICENSE`). Dependencies: GStreamer
+(LGPL-2.1+), ONNX Runtime and nlohmann/json (MIT), GoogleTest (BSD-3,
+tests only). The YOLOv8n model weights downloaded by
+`scripts/download_model.py` and the Dockerfile are AGPL-3.0 and are not
+part of this repository; commercial use requires an Ultralytics license.
 
 ## v2 extensions (post-MVP)
 
